@@ -19,6 +19,13 @@ const Auth = (() => {
     return true;
   }
 
+  function refreshProfile() {
+    const sidebarUsername = Utils.el('sidebar-username');
+    if (sidebarUsername) sidebarUsername.textContent = DB.auth.getUsername();
+    const avatar = document.querySelector('.user-avatar');
+    if (avatar) avatar.textContent = DB.auth.getUsername().charAt(0).toUpperCase();
+  }
+
   function logout() {
     UI.toast('Session administrateur réinitialisée', 'info');
     setTimeout(() => location.reload(), 400);
@@ -36,8 +43,7 @@ const Auth = (() => {
     // Toujours afficher directement l'application
     if (loginScreen) loginScreen.classList.add('hidden');
     if (app) app.classList.remove('hidden');
-    const sidebarUsername = Utils.el('sidebar-username');
-    if (sidebarUsername) sidebarUsername.textContent = DB.auth.getUsername();
+    refreshProfile();
 
     // Masquer le bouton de déconnexion pour simplifier l'interface
     if (logoutBtn) {
@@ -75,8 +81,7 @@ const Auth = (() => {
           if (login(username, password)) {
             if (loginScreen) loginScreen.classList.add('hidden');
             if (app) app.classList.remove('hidden');
-            const sidebarUsername = Utils.el('sidebar-username');
-            if (sidebarUsername) sidebarUsername.textContent = DB.auth.getUsername();
+            refreshProfile();
             App.init();
           } else {
             if (loginError) loginError.classList.remove('hidden');
@@ -102,5 +107,5 @@ const Auth = (() => {
     }
   }
 
-  return { init, isLoggedIn, login, logout, autoLogin };
+  return { init, isLoggedIn, login, logout, autoLogin, refreshProfile };
 })();

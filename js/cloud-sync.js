@@ -136,6 +136,18 @@ const CloudSync = (() => {
     }
   }
 
+  async function updateAdminUsername(username) {
+    if (!_cloudReady || !getSession()) {
+      throw new Error('Connecte-toi au Cloud sur cet appareil avant de modifier le nom administrateur.');
+    }
+    if (!username.trim()) throw new Error('Saisis un nom administrateur.');
+    DB.auth.update(username.trim());
+    if (typeof Auth !== 'undefined') Auth.refreshProfile();
+    clearTimeout(_pushTimer);
+    const saved = await pushToCloud();
+    if (!saved) throw new Error('Le nom a été modifié ici, mais sa synchronisation Cloud a échoué.');
+  }
+
   function signOutFromCloud() {
     clearSession();
     _cloudReady = false;
@@ -236,6 +248,7 @@ const CloudSync = (() => {
           _applyingCloudData = false;
         }
         _lastCloudSnapshot = snapshot;
+        if (typeof Auth !== 'undefined') Auth.refreshProfile();
         const activePage = document.querySelector('.nav-item.active')?.dataset?.page || 'dashboard';
         if (typeof App !== 'undefined' && App.renderPage) App.renderPage(activePage);
         if (!silent) UI.toast(`Cloud synchronisé (${data.clients.length} clients)`, 'success');
@@ -399,6 +412,7 @@ const CloudSync = (() => {
     notifyLocalChange,
     pushToCloud,
     pullFromCloud,
+    updateAdminUsername,
     getMagicSyncUrl,
   };
 })();

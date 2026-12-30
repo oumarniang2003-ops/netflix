@@ -7,6 +7,8 @@ const Settings = (() => {
 
   function render() {
     renderServicesList();
+    const adminNameInput = Utils.el('admin-username');
+    if (adminNameInput) adminNameInput.value = DB.auth.getUsername();
   }
 
   // ===================== SERVICES =====================
@@ -101,49 +103,30 @@ const Settings = (() => {
     });
   }
 
-  // ===================== PASSWORD =====================
-  function initPasswordForm() {
-    Utils.el('change-password-form').addEventListener('submit', (e) => {
+  // ===================== ADMIN PROFILE =====================
+  function initAdminProfileForm() {
+    Utils.el('admin-profile-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const newUsername = Utils.el('new-username').value.trim();
-      const currentPw   = Utils.el('current-password').value;
-      const newPw       = Utils.el('new-password').value;
-      const confirmPw   = Utils.el('confirm-password').value;
-      const msgEl       = Utils.el('password-msg');
+      const username = Utils.el('admin-username').value.trim();
+      const msgEl = Utils.el('admin-profile-msg');
 
       msgEl.className = '';
       msgEl.classList.remove('hidden');
-
-      if (!currentPw) {
+      if (!username) {
         msgEl.className = 'error';
-        msgEl.textContent = 'Veuillez saisir votre mot de passe actuel.';
-        return;
-      }
-      if (!DB.auth.verify(DB.auth.getUsername(), currentPw)) {
-        msgEl.className = 'error';
-        msgEl.textContent = 'Mot de passe actuel incorrect.';
-        return;
-      }
-      if (newPw && newPw !== confirmPw) {
-        msgEl.className = 'error';
-        msgEl.textContent = 'Les nouveaux mots de passe ne correspondent pas.';
-        return;
-      }
-      if (newPw && newPw.length < 6) {
-        msgEl.className = 'error';
-        msgEl.textContent = 'Le nouveau mot de passe doit contenir au moins 6 caractères.';
+        msgEl.textContent = 'Saisis un nom administrateur.';
         return;
       }
 
-      const username = newUsername || DB.auth.getUsername();
-      const password = newPw || currentPw;
-      DB.auth.update(username, password);
-
-      msgEl.className = 'success';
-      msgEl.textContent = 'Identifiants mis à jour avec succès.';
-      Utils.el('sidebar-username').textContent = username;
-      Utils.el('change-password-form').reset();
-      UI.toast('Identifiants mis à jour.', 'success');
+      try {
+        await CloudSync.updateAdminUsername(username);
+        msgEl.className = 'success';
+        msgEl.textContent = 'Nom administrateur synchronisé sur le Cloud.';
+        UI.toast('Nom administrateur mis à jour sur les appareils connectés.', 'success');
+      } catch (error) {
+        msgEl.className = 'error';
+        msgEl.textContent = `Modification impossible : ${error.message}`;
+      }
     });
   }
 
@@ -190,7 +173,7 @@ const Settings = (() => {
   function init() {
     Utils.el('add-service-btn').addEventListener('click', openAddService);
     Utils.el('service-save-btn').addEventListener('click', saveService);
-    initPasswordForm();
+    initAdminProfileForm();
     initExportImport();
   }
 

@@ -253,22 +253,16 @@ const DB = (() => {
   const auth = {
     _data() { return _getOne(KEYS.auth); },
     init() {
-      if (!localStorage.getItem(KEYS.auth)) {
-        // Default credentials
-        localStorage.setItem(KEYS.auth, JSON.stringify({
-          username: 'admin',
-          password: btoa('admin123'), // basic obfuscation (not cryptographic)
-        }));
+      const data = this._data();
+      const username = data.username || 'admin';
+      if (!data.username || data.password) {
+        localStorage.setItem(KEYS.auth, JSON.stringify({ username }));
       }
     },
-    verify(username, password) {
-      const data = this._data();
-      return data.username === username && data.password === btoa(password);
+    update(username) { settings.set({ adminUsername: username }); },
+    getUsername() {
+      return settings.get().adminUsername || this._data().username || 'admin';
     },
-    update(username, password) {
-      _set(KEYS.auth, { username, password: btoa(password) });
-    },
-    getUsername() { return this._data().username || 'admin'; },
   };
 
   // =================== SETTINGS ===================
