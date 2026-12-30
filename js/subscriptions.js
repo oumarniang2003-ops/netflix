@@ -43,7 +43,18 @@ const Subscriptions = (() => {
     populateServiceSelect();
     const subs = DB.subscriptions.getAll();
     renderStatsGrid(subs);
-    renderTable(subs);
+    applySearch(subs);
+  }
+
+  function applySearch(subscriptions = DB.subscriptions.getAll()) {
+    const query = Utils.el('subscription-search')?.value.trim().toLocaleLowerCase() || '';
+    const filtered = query
+      ? subscriptions.filter(sub =>
+        [sub.name, sub.service, sub.accountEmail]
+          .some(value => (value || '').toLocaleLowerCase().includes(query))
+      )
+      : subscriptions;
+    renderTable(filtered);
   }
 
   function renderStatsGrid(subs) {
@@ -78,9 +89,14 @@ const Subscriptions = (() => {
 
   function renderTable(subs) {
     const tbody = Utils.el('subscriptions-tbody');
+    const footer = Utils.el('subscriptions-footer');
 
     if (!subs.length) {
-      tbody.innerHTML = Utils.emptyState('Aucun abonnement enregistré.');
+      const hasSearch = Boolean(Utils.el('subscription-search')?.value.trim());
+      tbody.innerHTML = Utils.emptyState(hasSearch
+        ? 'Aucun abonnement ne correspond à cette recherche.'
+        : 'Aucun abonnement enregistré.');
+      if (footer) footer.textContent = '';
       return;
     }
 
@@ -133,6 +149,7 @@ const Subscriptions = (() => {
         </td>
       </tr>`;
     }).join('');
+    if (footer) footer.textContent = `${subs.length} abonnement(s) affiché(s)`;
   }
 
   // ===================== PROFILES & SLOTS MODAL =====================
@@ -378,7 +395,11 @@ const Subscriptions = (() => {
   // ===================== INIT =====================
   function init() {
     Utils.el('add-sub-btn').addEventListener('click', openAdd);
-    Utils.el('sub-save-btn').addEventListener('click', save);
+    Utils.el('sub-form').addEventListener('submit', event => {
+      event.preventDefault();
+      save();
+    });
+    Utils.el('subscription-search')?.addEventListener('input', () => applySearch());
   }
 
   return {

@@ -509,7 +509,10 @@ const Clients = (() => {
 
     // Close action menus on outside click
     document.addEventListener('click', () => closeAllMenus());
-    Utils.el('client-save-btn').addEventListener('click', save);
+    Utils.el('client-form').addEventListener('submit', event => {
+      event.preventDefault();
+      save();
+    });
     Utils.el('renewal-save-btn').addEventListener('click', saveRenewal);
 
     // Dynamic select on service change in client form
