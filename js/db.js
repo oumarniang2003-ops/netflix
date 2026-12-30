@@ -15,6 +15,7 @@ const DB = (() => {
     settings:      'sm_settings',
     netflix_codes: 'sm_netflix_codes',
   };
+  let _changeHandler = null;
 
   // --- Generic helpers ---
   function _get(key) {
@@ -23,6 +24,7 @@ const DB = (() => {
   }
   function _set(key, data) {
     localStorage.setItem(key, JSON.stringify(data));
+    if (_changeHandler) _changeHandler();
   }
   function _getOne(key) {
     try { return JSON.parse(localStorage.getItem(key)) || {}; }
@@ -272,7 +274,7 @@ const DB = (() => {
   // =================== SETTINGS ===================
   const settings = {
     get() { return _getOne(KEYS.settings); },
-    set(data) { localStorage.setItem(KEYS.settings, JSON.stringify({ ...this.get(), ...data })); },
+    set(data) { _set(KEYS.settings, { ...this.get(), ...data }); },
   };
 
   // =================== SEED DATA & MIGRATION ===================
@@ -560,6 +562,7 @@ const DB = (() => {
       services:      services.getAll(),
       activityLogs:  activityLogs.getAll(),
       netflixCodes:  netflixCodes ? netflixCodes.getAll() : [],
+      settings:      settings.get(),
       exportedAt:    new Date().toISOString(),
       version:       '1.0',
     };
@@ -572,11 +575,16 @@ const DB = (() => {
     if (data.services)      _set(KEYS.services, data.services);
     if (data.activityLogs)  _set(KEYS.activity_logs, data.activityLogs);
     if (data.netflixCodes)  _set(KEYS.netflix_codes, data.netflixCodes);
+    if (data.settings)      _set(KEYS.settings, data.settings);
+  }
+
+  function setChangeHandler(handler) {
+    _changeHandler = handler;
   }
 
   // Initialize
   auth.init();
   seed();
 
-  return { clients, subscriptions, payments, services, activityLogs, auth, settings, netflixCodes, exportAll, importAll };
+  return { clients, subscriptions, payments, services, activityLogs, auth, settings, netflixCodes, exportAll, importAll, setChangeHandler };
 })();

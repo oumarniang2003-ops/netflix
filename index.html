@@ -1059,12 +1059,12 @@
       <div class="modal-body">
         <!-- Onglets -->
         <div style="display:flex;gap:0.5rem;margin-bottom:1.25rem;border-bottom:1px solid var(--border);padding-bottom:0.6rem;">
-          <button class="btn btn-sm btn-primary" id="sync-tab-instant-btn" style="font-size:0.82rem">⚡ Transfert Immédiat (1-Clic)</button>
-          <button class="btn btn-sm btn-ghost" id="sync-tab-cloud-btn" style="font-size:0.82rem">☁️ Cloud Automatique (Firebase)</button>
+          <button class="btn btn-sm btn-ghost" id="sync-tab-instant-btn" style="font-size:0.82rem">⚡ Transfert ponctuel</button>
+          <button class="btn btn-sm btn-primary" id="sync-tab-cloud-btn" style="font-size:0.82rem">☁️ Synchronisation automatique</button>
         </div>
 
         <!-- Section 1 : Transfert Immédiat vers le téléphone -->
-        <div id="sync-section-instant">
+        <div id="sync-section-instant" style="display:none">
           <div style="background:linear-gradient(135deg,rgba(99,102,241,0.12),rgba(16,185,129,0.08));border:1px solid var(--border-strong);border-radius:var(--radius);padding:1.1rem;margin-bottom:1.25rem;">
             <div style="font-weight:700;font-size:0.95rem;margin-bottom:0.35rem;color:#fff">
               📲 Affichez tous vos clients sur votre téléphone en 5 secondes
@@ -1072,6 +1072,9 @@
             <div style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.85rem;" id="sync-summary-info">
               Chargement des données...
             </div>
+            <p style="font-size:0.8rem;color:var(--text-secondary);margin:0 0 0.85rem;line-height:1.5">
+              Ce lien transfère une copie à l’instant du partage. Pour synchroniser aussi les modifications futures entre appareils, activez d’abord le Cloud Firebase ci-dessous, puis partagez ce lien.
+            </p>
             <div style="display:flex;gap:0.6rem;flex-wrap:wrap">
               <a href="#" target="_blank" class="btn btn-success" id="sync-wa-send-btn" style="background:#25d366;border:none;font-weight:700;font-size:0.85rem">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
@@ -1092,34 +1095,57 @@
               <h4 style="font-size:0.9rem;margin-bottom:0.4rem;color:#fff">Comment ça marche ?</h4>
               <ol style="font-size:0.82rem;color:var(--text-secondary);line-height:1.6;padding-left:1.1rem;margin:0">
                 <li>Cliquez sur <strong>"M'envoyer sur WhatsApp"</strong> ou scannez le QR code.</li>
-                <li>Ouvrez le lien sur votre téléphone : <strong>vos clients s'affichent automatiquement</strong> !</li>
-                <li>Toutes les données sont instantanément enregistrées sur votre smartphone.</li>
+                <li>Sans Cloud activé, le lien affiche uniquement une copie des données au moment du partage.</li>
+                <li>Avec Firebase activé, les changements se synchronisent entre les appareils qui utilisent ce lien.</li>
               </ol>
             </div>
           </div>
         </div>
 
         <!-- Section 2 : Synchronisation Cloud Permanente (Firebase) -->
-        <div id="sync-section-cloud" style="display:none">
+        <div id="sync-section-cloud">
           <div style="background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
             <div style="font-weight:700;font-size:0.9rem;margin-bottom:0.35rem;color:#fff">
               ☁️ Synchronisation automatique en temps réel (PC &harr; Téléphone)
             </div>
             <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.75rem;line-height:1.5">
-              Connectez votre base de données Google Firebase gratuite. Chaque client ou code ajouté sur votre PC apparaîtra <strong>automatiquement</strong> sur votre téléphone en direct sans jamais devoir renvoyer de lien.
+              Configurez Firebase une seule fois dans <code>js/firebase-config.js</code>, puis publiez le site. Tous les appareils qui ouvrent cette même adresse utilisent alors la même base. Connectez-vous une fois sur chaque appareil ; les données se synchroniseront ensuite sans partager de lien de transfert.
+            </p>
+            <p style="font-size:0.78rem;color:#fbbf24;margin-bottom:0.75rem;line-height:1.5">
+              Sécurité : activez Email/Mot de passe dans Firebase Authentication et limitez les règles de la base à votre adresse e-mail. Ne rendez jamais la base publique.
             </p>
             <div class="form-group" style="margin-bottom:0.75rem">
-              <label for="sync-firebase-url" style="font-size:0.8rem">URL Firebase Realtime Database :</label>
-              <input type="url" id="sync-firebase-url" placeholder="Ex : https://mon-submanager-default-rtdb.firebaseio.com" style="font-size:0.85rem;" />
+              <label for="cloud-email" style="font-size:0.8rem">E-mail Firebase autorisé :</label>
+              <input type="email" id="cloud-email" autocomplete="username" placeholder="votre adresse e-mail" style="font-size:0.85rem;" />
+            </div>
+            <div class="form-group" style="margin-bottom:0.75rem">
+              <label for="cloud-password" style="font-size:0.8rem">Mot de passe Firebase :</label>
+              <input type="password" id="cloud-password" autocomplete="current-password" placeholder="Mot de passe Firebase" style="font-size:0.85rem;" />
             </div>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-              <button class="btn btn-primary" id="sync-save-firebase-btn" style="font-size:0.82rem">
-                💾 Sauvegarder &amp; Activer
+              <button class="btn btn-primary" id="cloud-login-btn" style="font-size:0.82rem">
+                🔐 Se connecter et synchroniser
               </button>
-              <button class="btn btn-ghost" onclick="window.open('https://console.firebase.google.com', '_blank')" style="font-size:0.82rem">
-                🔗 Créer ma base Firebase gratuite
+              <button class="btn btn-ghost" id="cloud-logout-btn" style="font-size:0.82rem">
+                Se déconnecter du Cloud
               </button>
             </div>
+            <details style="margin-top:0.85rem;font-size:0.78rem;color:var(--text-secondary)">
+              <summary style="cursor:pointer">Configuration Firebase requise (à faire une seule fois)</summary>
+              <ol style="line-height:1.6;padding-left:1.2rem">
+                <li>Créez un projet Firebase, une Realtime Database et un utilisateur Email/Mot de passe. Vérifiez son e-mail.</li>
+                <li>Dans <code>js/firebase-config.js</code>, définissez l’API key, l’URL de la base et cet e-mail, puis republiez le site.</li>
+                <li>Dans les règles de la Realtime Database, remplacez <code>TON_EMAIL</code> par cet e-mail et publiez ces règles :</li>
+              </ol>
+              <pre style="white-space:pre-wrap;overflow-wrap:anywhere;padding:0.75rem;background:var(--bg-primary);border-radius:8px">{
+  "rules": {
+    "submanager-data": {
+      ".read": "auth != null &amp;&amp; auth.token.email == 'TON_EMAIL' &amp;&amp; auth.token.email_verified == true",
+      ".write": "auth != null &amp;&amp; auth.token.email == 'TON_EMAIL' &amp;&amp; auth.token.email_verified == true"
+    }
+  }
+}</pre>
+            </details>
           </div>
         </div>
       </div>
@@ -1145,6 +1171,7 @@
   <script src="js/dashboard.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/netflix-codes.js"></script>
+  <script src="js/firebase-config.js"></script>
   <script src="js/cloud-sync.js"></script>
   <script src="js/app.js"></script>
 </body>

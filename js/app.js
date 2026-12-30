@@ -6,7 +6,7 @@
 const App = (() => {
   let _initialized = false;
 
-  function init() {
+  async function init() {
     if (_initialized) return;
     _initialized = true;
 
@@ -23,7 +23,7 @@ const App = (() => {
     Settings.init();
     NetflixCodes.init();
     Dashboard.init();
-    if (typeof CloudSync !== 'undefined') CloudSync.init();
+    if (typeof CloudSync !== 'undefined') await CloudSync.init();
 
     // Render initial page
     renderPage('dashboard');

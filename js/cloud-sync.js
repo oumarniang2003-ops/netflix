@@ -1,309 +1,394 @@
 /**
- * cloud-sync.js – Synchronisation Cloud & Transfert Mobile 1-Clic
- * Permet de partager instantanément les clients entre l'ordinateur et le téléphone.
+ * cloud-sync.js – Authenticated Firebase synchronization and one-time transfer.
  */
 
 const CloudSync = (() => {
-  const STORAGE_KEY = 'sm_cloud_config';
+  const SESSION_KEY = 'sm_firebase_session';
+  const AUTH_API = 'https://identitytoolkit.googleapis.com/v1';
+  const TOKEN_API = 'https://securetoken.googleapis.com/v1';
 
-  function getConfig() {
+  let _listenerInterval = null;
+  let _pushTimer = null;
+  let _pushInFlight = false;
+  let _applyingCloudData = false;
+  let _cloudReady = false;
+  let _localChangeVersion = 0;
+  let _lastCloudSnapshot = null;
+  let _lastSyncError = '';
+
+  function getFirebaseConfig() {
+    return window.SUBMANAGER_FIREBASE_CONFIG || {};
+  }
+
+  function isConfigured() {
+    const config = getFirebaseConfig();
+    return Boolean(
+      config.apiKey &&
+      config.databaseURL &&
+      config.allowedEmail &&
+      config.databaseURL.startsWith('https://')
+    );
+  }
+
+  function getSession() {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || { firebaseUrl: '', autoSync: false };
+      return JSON.parse(localStorage.getItem(SESSION_KEY));
     } catch {
-      return { firebaseUrl: '', autoSync: false };
+      return null;
     }
   }
 
-  function saveConfig(cfg) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+  function saveSession(session) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   }
 
-  // --- Encodage / Décodage UTF-8 Base64 pour lien magique 1-Clic ---
-  function encodeSyncData(obj) {
-    const json = JSON.stringify(obj);
-    return btoa(encodeURIComponent(json).replace(/%([0-9A-F]{2})/g, function(match, p1) {
-      return String.fromCharCode('0x' + p1);
-    }));
+  function clearSession() {
+    localStorage.removeItem(SESSION_KEY);
   }
 
-  function decodeSyncData(base64Str) {
-    const json = decodeURIComponent(Array.prototype.map.call(atob(base64Str), function(c) {
-      return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-    }).join(''));
+  async function responseData(response) {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error?.message || `HTTP ${response.status}`);
+    }
+    return data;
+  }
+
+  async function refreshSession(session) {
+    const config = getFirebaseConfig();
+    const response = await fetch(`${TOKEN_API}/token?key=${encodeURIComponent(config.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: session.refreshToken,
+      }),
+    });
+    const data = await responseData(response);
+    const updatedSession = {
+      ...session,
+      idToken: data.id_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Date.now() + Number(data.expires_in) * 1000,
+    };
+    saveSession(updatedSession);
+    return updatedSession;
+  }
+
+  async function getValidSession() {
+    const config = getFirebaseConfig();
+    let session = getSession();
+    if (!isConfigured() || !session) return null;
+    if (session.email.toLowerCase() !== config.allowedEmail.toLowerCase()) {
+      clearSession();
+      return null;
+    }
+    if (session.expiresAt < Date.now() + 60000) {
+      session = await refreshSession(session);
+    }
+    return session;
+  }
+
+  async function signInToCloud() {
+    if (!isConfigured()) {
+      throw new Error('Configurez apiKey, databaseURL et allowedEmail dans js/firebase-config.js.');
+    }
+
+    const config = getFirebaseConfig();
+    const email = Utils.el('cloud-email')?.value.trim() || '';
+    const password = Utils.el('cloud-password')?.value || '';
+    if (!email || !password) throw new Error('Saisissez votre e-mail et votre mot de passe Firebase.');
+    if (email.toLowerCase() !== config.allowedEmail.toLowerCase()) {
+      throw new Error('Cet e-mail ne correspond pas à l’adresse autorisée dans la configuration.');
+    }
+
+    const response = await fetch(`${AUTH_API}/accounts:signInWithPassword?key=${encodeURIComponent(config.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    });
+    const data = await responseData(response);
+    const lookupResponse = await fetch(`${AUTH_API}/accounts:lookup?key=${encodeURIComponent(config.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: data.idToken }),
+    });
+    const account = await responseData(lookupResponse);
+    if (!account.users?.[0]?.emailVerified) {
+      throw new Error('Vérifiez votre adresse e-mail Firebase avant de vous connecter.');
+    }
+
+    saveSession({
+      email: data.email,
+      idToken: data.idToken,
+      refreshToken: data.refreshToken,
+      expiresAt: Date.now() + Number(data.expiresIn) * 1000,
+    });
+    Utils.el('cloud-password').value = '';
+    updateCloudStatusBadge();
+
+    const synced = await pullFromCloud(true);
+    startCloudListener();
+    if (synced) {
+      UI.toast('Connexion Firebase active : synchronisation automatique démarrée.', 'success');
+    } else {
+      UI.toast('Connecté à Firebase, mais la synchronisation a échoué. Vérifiez les règles de la base.', 'error');
+    }
+  }
+
+  function signOutFromCloud() {
+    clearSession();
+    _cloudReady = false;
+    _lastCloudSnapshot = null;
+    if (_listenerInterval) clearInterval(_listenerInterval);
+    if (_pushTimer) clearTimeout(_pushTimer);
+    updateCloudStatusBadge();
+    UI.toast('Déconnecté du Cloud. Les données restent enregistrées sur cet appareil.', 'info');
+  }
+
+  function databaseUrl() {
+    return `${getFirebaseConfig().databaseURL.replace(/\/+$/, '')}/submanager-data.json`;
+  }
+
+  async function authenticatedFetch(options = {}) {
+    let session = await getValidSession();
+    if (!session) throw new Error('Connectez-vous à Firebase sur cet appareil.');
+
+    const request = async token => {
+      const requestUrl = new URL(databaseUrl());
+      requestUrl.searchParams.set('auth', token);
+      return fetch(requestUrl, options);
+    };
+
+    let response = await request(session.idToken);
+    if (response.status === 401) {
+      session = await refreshSession(session);
+      response = await request(session.idToken);
+    }
+    return response;
+  }
+
+  function schedulePush() {
+    if (!_cloudReady || !getSession()) return;
+    clearTimeout(_pushTimer);
+    _pushTimer = setTimeout(() => pushToCloud(), 500);
+  }
+
+  function notifyLocalChange() {
+    if (_applyingCloudData) return;
+    _localChangeVersion += 1;
+    schedulePush();
+  }
+
+  async function pushToCloud() {
+    if (!_cloudReady || _pushInFlight) return false;
+
+    const changeVersion = _localChangeVersion;
+    const payload = DB.exportAll();
+    _pushInFlight = true;
+    try {
+      const response = await authenticatedFetch({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      await responseData(response);
+      _lastCloudSnapshot = JSON.stringify(payload);
+      _lastSyncError = '';
+      updateCloudStatusBadge(true);
+      return true;
+    } catch (error) {
+      _lastSyncError = error.message;
+      console.warn('[CloudSync] Envoi Cloud échoué :', error);
+      updateCloudStatusBadge(false);
+      return false;
+    } finally {
+      _pushInFlight = false;
+      if (changeVersion !== _localChangeVersion) schedulePush();
+    }
+  }
+
+  async function pullFromCloud(silent = false) {
+    if (_pushInFlight) return false;
+
+    const changeVersion = _localChangeVersion;
+    try {
+      const response = await authenticatedFetch();
+      const data = await responseData(response);
+      if (!data) {
+        _cloudReady = true;
+        const saved = await pushToCloud();
+        return saved;
+      }
+      if (!data.clients) throw new Error('La base Firebase contient des données au format invalide.');
+      if (changeVersion !== _localChangeVersion) {
+        _cloudReady = true;
+        schedulePush();
+        return false;
+      }
+
+      const snapshot = JSON.stringify(data);
+      if (snapshot !== _lastCloudSnapshot) {
+        _applyingCloudData = true;
+        try {
+          DB.importAll(data);
+        } finally {
+          _applyingCloudData = false;
+        }
+        _lastCloudSnapshot = snapshot;
+        const activePage = document.querySelector('.nav-item.active')?.dataset?.page || 'dashboard';
+        if (typeof App !== 'undefined' && App.renderPage) App.renderPage(activePage);
+        if (!silent) UI.toast(`Cloud synchronisé (${data.clients.length} clients)`, 'success');
+      }
+      _cloudReady = true;
+      _lastSyncError = '';
+      updateCloudStatusBadge(true);
+      return true;
+    } catch (error) {
+      _lastSyncError = error.message;
+      console.warn('[CloudSync] Récupération Cloud échouée :', error);
+      updateCloudStatusBadge(false);
+      return false;
+    }
+  }
+
+  function startCloudListener() {
+    if (_listenerInterval) clearInterval(_listenerInterval);
+    _listenerInterval = setInterval(() => pullFromCloud(true), 8000);
+  }
+
+  function updateCloudStatusBadge(isConnected = false) {
+    const config = getFirebaseConfig();
+    const session = getSession();
+    const ready = isConfigured() && Boolean(session);
+    const label = !isConfigured()
+      ? 'Cloud à configurer'
+      : !session
+        ? 'Cloud déconnecté'
+        : isConnected
+          ? 'Cloud synchronisé'
+          : _lastSyncError
+            ? 'Erreur Cloud'
+            : 'Connexion Cloud…';
+
+    const badge = Utils.el('cloud-status-indicator');
+    if (badge) {
+      badge.textContent = label;
+      badge.style.color = isConnected ? '#10b981' : '#fbbf24';
+    }
+
+    const navBtn = Utils.el('open-sync-btn');
+    if (navBtn) {
+      navBtn.querySelector('.sync-btn-text').textContent = isConnected
+        ? '☁️ Synchronisé'
+        : '☁️ Synchronisation';
+      navBtn.title = isConnected
+        ? `Données synchronisées avec ${session?.email || config.allowedEmail}`
+        : label;
+    }
+
+    const emailInput = Utils.el('cloud-email');
+    if (emailInput && session) emailInput.value = session.email;
+  }
+
+  function encodeSyncData(data) {
+    const json = JSON.stringify(data);
+    return btoa(encodeURIComponent(json).replace(/%([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(`0x${hex}`)));
+  }
+
+  function decodeSyncData(base64) {
+    const json = decodeURIComponent(Array.prototype.map.call(atob(base64), char =>
+      `%${('00' + char.charCodeAt(0).toString(16)).slice(-2)}`
+    ).join(''));
     return JSON.parse(json);
   }
 
-  // --- Vérifier si l'URL contient des données de synchronisation au démarrage ---
   function checkUrlSync() {
     const hash = window.location.hash;
     if (!hash || !hash.includes('sync=')) return false;
 
     try {
-      const paramStr = hash.replace(/^#/, '');
-      const params = new URLSearchParams(paramStr);
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
       const rawData = params.get('sync');
       if (!rawData) return false;
-
       const data = decodeSyncData(rawData);
-      if (data && (data.clients || data.subscriptions)) {
-        DB.importAll(data);
+      if (!data || (!data.clients && !data.subscriptions)) return false;
 
-        // Si une configuration Cloud / Firebase était incluse dans le lien, on l'active automatiquement !
-        if (data.cloudConfig && data.cloudConfig.firebaseUrl) {
-          saveConfig(data.cloudConfig);
-          startCloudListener();
-          updateCloudStatusBadge(true);
-        }
-        
-        // Nettoyer l'URL sans recharger la page
-        if (window.history && window.history.replaceState) {
-          const cleanUrl = window.location.pathname + window.location.search;
-          window.history.replaceState(null, '', cleanUrl);
-        }
-
-        const count = (data.clients || []).length;
-        setTimeout(() => {
-          UI.toast(`✅ Synchronisation réussie ! ${count} client(s) et comptes synchronisés sur votre téléphone.`, 'success', 6000);
-          if (typeof App !== 'undefined' && App.renderPage) {
-            App.renderPage('clients');
-          }
-        }, 500);
-        return true;
+      DB.importAll(data);
+      if (window.history?.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
-    } catch (e) {
-      console.error('[CloudSync] Erreur décodage lien magique :', e);
-      UI.toast('Erreur lors de la synchronisation via le lien.', 'error');
+      UI.toast(`Transfert ponctuel importé : ${(data.clients || []).length} client(s).`, 'success', 6000);
+      return true;
+    } catch (error) {
+      console.error('[CloudSync] Erreur de transfert :', error);
+      UI.toast('Erreur lors de l’importation du lien de transfert.', 'error');
+      return false;
     }
-    return false;
   }
 
-  // --- Générer le lien magique de synchronisation ---
   function getMagicSyncUrl() {
-    const exportData = {
-      ...DB.exportAll(),
-      cloudConfig: getConfig()
-    };
-    const encoded = encodeSyncData(exportData);
-    const origin = window.location.origin;
-    const path = window.location.pathname;
-    return `${origin}${path}#sync=${encoded}`;
+    const encoded = encodeSyncData(DB.exportAll());
+    return `${window.location.origin}${window.location.pathname}#sync=${encoded}`;
   }
 
-  // --- Ouvrir la modale de synchronisation ---
   function openSyncModal() {
-    const clients = DB.clients.getAll();
-    const count = clients.length;
-    const syncUrl = getMagicSyncUrl();
-
-    // Remplir les informations
-    const infoEl = Utils.el('sync-summary-info');
-    if (infoEl) {
-      infoEl.textContent = `${count} client(s), ${DB.subscriptions.getAll().length} compte(s) prêts à être synchronisés.`;
+    const info = Utils.el('sync-summary-info');
+    if (info) {
+      info.textContent = `${DB.clients.getAll().length} client(s), ${DB.subscriptions.getAll().length} compte(s). Le Cloud synchronise automatiquement après connexion.`;
     }
 
-    // Lien WhatsApp
+    const syncUrl = getMagicSyncUrl();
     const waBtn = Utils.el('sync-wa-send-btn');
     if (waBtn) {
-      const waMsg = `Voici mon lien de synchronisation SubManager pour voir tous mes clients sur mon téléphone :\n\n${syncUrl}`;
-      waBtn.href = `https://wa.me/?text=${encodeURIComponent(waMsg)}`;
+      waBtn.href = `https://wa.me/?text=${encodeURIComponent(`Transfert ponctuel SubManager :\\n\\n${syncUrl}`)}`;
     }
-
-    // QR Code
     const qrImg = Utils.el('sync-qr-code-img');
     if (qrImg) {
       qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(syncUrl)}`;
     }
 
-    // Configuration Firebase
-    const cfg = getConfig();
-    const fbInput = Utils.el('sync-firebase-url');
-    if (fbInput) fbInput.value = cfg.firebaseUrl || '';
-
     updateCloudStatusBadge();
     UI.openModal('sync-modal');
   }
 
-  // --- Copier le lien magique ---
   function copyMagicSyncLink() {
-    const url = getMagicSyncUrl();
-    Utils.copyToClipboard(url, 'Lien de synchronisation copié ! Collez-le sur votre téléphone.');
+    Utils.copyToClipboard(getMagicSyncUrl(), 'Lien de transfert ponctuel copié.');
   }
 
-  // --- Synchronisation Cloud Permanente (Firebase REST API) ---
-  let _listenerInterval = null;
-  let _lastCloudUpdated = null;
+  async function init() {
+    checkUrlSync();
+    DB.setChangeHandler(notifyLocalChange);
 
-  async function pushToCloud() {
-    const cfg = getConfig();
-    if (!cfg.firebaseUrl) return;
-
-    let baseUrl = cfg.firebaseUrl.trim().replace(/\/$/, '');
-    if (!baseUrl.endsWith('.json')) baseUrl += '/submanager-data.json';
-
-    try {
-      const payload = DB.exportAll();
-      const res = await fetch(baseUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        _lastCloudUpdated = Date.now();
-        updateCloudStatusBadge(true);
-      }
-    } catch (e) {
-      console.warn('[CloudSync] Erreur envoi Cloud :', e);
-    }
-  }
-
-  async function pullFromCloud(silent = false) {
-    const cfg = getConfig();
-    if (!cfg.firebaseUrl) return;
-
-    let baseUrl = cfg.firebaseUrl.trim().replace(/\/$/, '');
-    if (!baseUrl.endsWith('.json')) baseUrl += '/submanager-data.json';
-
-    try {
-      const res = await fetch(baseUrl);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.clients) {
-        DB.importAll(data);
-        if (!silent) {
-          UI.toast(`Cloud synchronisé (${data.clients.length} clients)`, 'success');
-        }
-        updateCloudStatusBadge(true);
-        // Rafraîchir l'écran actif
-        const activePage = document.querySelector('.nav-item.active')?.dataset?.page || 'clients';
-        if (typeof App !== 'undefined' && App.renderPage) {
-          App.renderPage(activePage);
-        }
-      }
-    } catch (e) {
-      console.warn('[CloudSync] Erreur récupération Cloud :', e);
-    }
-  }
-
-  function startCloudListener() {
-    const cfg = getConfig();
-    if (!cfg.firebaseUrl) return;
-
-    // Pull initial
-    pullFromCloud(true);
-
-    // Écoute / Polling discret toutes les 8 secondes pour synchronisation en direct
-    if (_listenerInterval) clearInterval(_listenerInterval);
-    _listenerInterval = setInterval(() => {
-      pullFromCloud(true);
-    }, 8000);
-  }
-
-  function updateCloudStatusBadge(isConnected = false) {
-    const cfg = getConfig();
-    const hasCloud = Boolean(cfg.firebaseUrl);
-
-    // Mettre à jour l'indicateur interne de la modale
-    const badge = Utils.el('cloud-status-indicator');
-    if (badge) {
-      if (hasCloud) {
-        badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:4px;"></span> Cloud Actif (Temps Réel)`;
-        badge.style.color = '#10b981';
-      } else {
-        badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#8892a4;margin-right:4px;"></span> Local`;
-        badge.style.color = 'var(--text-muted)';
-      }
-    }
-
-    // Mettre à jour le bouton de la barre supérieure (Header)
-    const navBtn = Utils.el('open-sync-btn');
-    if (navBtn) {
-      if (hasCloud) {
-        navBtn.innerHTML = `
-          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;"></span>
-          <span class="sync-btn-text">🟢 Cloud Actif</span>
-        `;
-        navBtn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
-        navBtn.style.background = 'rgba(16, 185, 129, 0.12)';
-        navBtn.style.color = '#10b981';
-        navBtn.title = 'Synchronisation Cloud automatique active (PC & Mobile en temps réel)';
-      } else {
-        navBtn.innerHTML = `
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-          <span class="sync-btn-text">📲 Synchroniser Mobile</span>
-        `;
-        navBtn.style.borderColor = 'rgba(99,102,241,0.4)';
-        navBtn.style.background = 'rgba(99,102,241,0.12)';
-        navBtn.style.color = '#a5b4fc';
-        navBtn.title = 'Partager et synchroniser avec mon téléphone';
-      }
-    }
-  }
-
-  async function saveAndTestFirebase() {
-    const fbInput = Utils.el('sync-firebase-url');
-    if (!fbInput) return;
-    const url = fbInput.value.trim();
-
-    if (!url) {
-      saveConfig({ firebaseUrl: '', autoSync: false });
-      if (_listenerInterval) clearInterval(_listenerInterval);
-      UI.toast('Mode Cloud désactivé (mémoire locale seule)', 'info');
-      updateCloudStatusBadge();
-      return;
-    }
-
-    if (!url.startsWith('https://')) {
-      UI.toast("L'URL Firebase doit commencer par https://", 'warning');
-      return;
-    }
-
-    saveConfig({ firebaseUrl: url, autoSync: true });
-    UI.toast('Test de connexion au Cloud...', 'info');
-
-    // Envoyer les données actuelles
-    await pushToCloud();
-    startCloudListener();
-    UI.toast('✅ Connexion Cloud réussie ! Données synchronisées en temps réel.', 'success');
-    updateCloudStatusBadge(true);
-  }
-
-  function init() {
-    // 1. Vérifier si l'URL contient un lien de synchronisation magique
-    const synced = checkUrlSync();
-
-    // 2. Démarrer l'écoute Cloud si configuré
-    startCloudListener();
-    updateCloudStatusBadge();
-
-    // 3. Connecter le bouton d'ouverture
     const openBtn = Utils.el('open-sync-btn');
     if (openBtn) openBtn.addEventListener('click', openSyncModal);
-
     const copyBtn = Utils.el('sync-copy-link-btn');
     if (copyBtn) copyBtn.addEventListener('click', copyMagicSyncLink);
-
-    const saveFbBtn = Utils.el('sync-save-firebase-btn');
-    if (saveFbBtn) saveFbBtn.addEventListener('click', saveAndTestFirebase);
-
-    // Onglets de la modale
-    const tabInstant = Utils.el('sync-tab-instant-btn');
-    const tabCloud   = Utils.el('sync-tab-cloud-btn');
-    const secInstant = Utils.el('sync-section-instant');
-    const secCloud   = Utils.el('sync-section-cloud');
-
-    if (tabInstant && tabCloud) {
-      tabInstant.addEventListener('click', () => {
-        tabInstant.className = 'btn btn-sm btn-primary';
-        tabCloud.className = 'btn btn-sm btn-ghost';
-        if (secInstant) secInstant.style.display = 'block';
-        if (secCloud) secCloud.style.display = 'none';
+    const loginBtn = Utils.el('cloud-login-btn');
+    if (loginBtn) {
+      loginBtn.addEventListener('click', async () => {
+        try {
+          await signInToCloud();
+        } catch (error) {
+          UI.toast(`Connexion Firebase impossible : ${error.message}`, 'error', 6000);
+        }
       });
-      tabCloud.addEventListener('click', () => {
-        tabCloud.className = 'btn btn-sm btn-primary';
-        tabInstant.className = 'btn btn-sm btn-ghost';
-        if (secInstant) secInstant.style.display = 'none';
-        if (secCloud) secCloud.style.display = 'block';
-      });
+    }
+    const logoutBtn = Utils.el('cloud-logout-btn');
+    if (logoutBtn) logoutBtn.addEventListener('click', signOutFromCloud);
+
+    updateCloudStatusBadge();
+    if (!isConfigured() || !getSession()) return;
+
+    try {
+      await getValidSession();
+      await pullFromCloud(true);
+      startCloudListener();
+    } catch (error) {
+      clearSession();
+      _lastSyncError = error.message;
+      console.warn('[CloudSync] Session Firebase expirée :', error);
+      updateCloudStatusBadge(false);
     }
   }
 
@@ -311,6 +396,7 @@ const CloudSync = (() => {
     init,
     openSyncModal,
     copyMagicSyncLink,
+    notifyLocalChange,
     pushToCloud,
     pullFromCloud,
     getMagicSyncUrl,
