@@ -8,6 +8,10 @@ const NetflixCodes = (() => {
     return DB.netflixCodes.getLatest();
   }
 
+  function getDefaultNetflixEmail() {
+    return DB.subscriptions.getAll().find(sub => sub.service === 'Netflix')?.accountEmail || '';
+  }
+
   function getClientPortalUrl(clientId) {
     const origin = window.location.origin;
     const path = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/'));
@@ -124,7 +128,7 @@ const NetflixCodes = (() => {
         <tr>
           <td>
             <strong>${Utils.esc(c.name)}</strong>
-            <div style="font-size:0.75rem;color:var(--text-muted)">${Utils.esc(c.profile || 'Profil')} • PIN: ${Utils.esc(c.pinCode || '1234')}</div>
+            <div style="font-size:0.75rem;color:var(--text-muted)">${Utils.esc(c.profile || 'Profil')} • PIN: ${Utils.esc(c.pinCode || '—')}</div>
           </td>
           <td>${c.whatsapp ? `<a href="tel:${c.whatsapp}" style="color:var(--text-primary)">${c.whatsapp}</a>` : '—'}</td>
           <td>${Utils.statusBadge(c.status)}</td>
@@ -202,7 +206,7 @@ const NetflixCodes = (() => {
     const testCode = String(Math.floor(1000 + Math.random() * 9000));
     DB.netflixCodes.add({
       code: testCode,
-      email: 'stream.netflix1@gmail.com',
+      email: getDefaultNetflixEmail(),
       source: 'Test Simulé (info@account.netflix.com)',
       householdLink: 'https://www.netflix.com/update-primary-location'
     });
@@ -216,7 +220,7 @@ const NetflixCodes = (() => {
     const cleanCode = code.trim().slice(0, 4);
     DB.netflixCodes.add({
       code: cleanCode,
-      email: 'stream.netflix1@gmail.com',
+      email: getDefaultNetflixEmail(),
       source: 'Saisie manuelle rapide'
     });
     render();

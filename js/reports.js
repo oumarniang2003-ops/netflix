@@ -84,6 +84,12 @@ const Reports = (() => {
     const monthly = getMonthlyData();
     const labels  = monthly.map(m => m.label);
 
+    if (typeof Chart === 'undefined') {
+      UI.toast('Les graphiques ne sont pas disponibles. Le tableau des rapports reste accessible.', 'warning');
+      renderAnnualTable(monthly);
+      return;
+    }
+
     // ── Chart 1: Revenue & Profit ──
     const ctx1 = Utils.el('chart-revenue');
     if (ctx1) {

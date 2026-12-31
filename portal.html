@@ -503,7 +503,7 @@
 
       if (currentClient) {
         document.getElementById('c-name').textContent = currentClient.name;
-        document.getElementById('c-sub').textContent = `${currentClient.service} • ${currentClient.profile || 'Profil 1'} • Code PIN: ${currentClient.pinCode || '1234'}`;
+        document.getElementById('c-sub').textContent = `${currentClient.service} • ${currentClient.profile || 'Profil 1'} • Code PIN: ${currentClient.pinCode || '—'}`;
         document.getElementById('c-avatar').textContent = currentClient.name.charAt(0).toUpperCase();
       }
 

@@ -213,7 +213,7 @@ const Clients = (() => {
     // Default expiration: +30 days
     const exp = new Date();
     exp.setDate(exp.getDate() + 30);
-    Utils.el('cf-expiration').value = exp.toISOString().split('T')[0];
+    Utils.el('cf-expiration').value = Utils.formatDateInput(exp);
 
     UI.openModal('client-modal');
   }
@@ -347,7 +347,7 @@ const Clients = (() => {
     Utils.el('creds-summary-banner').innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.5rem">
         <div>
-          <div style="font-weight:700;font-size:1.05rem;color:#fff">${Utils.esc(c.name)} · ${Utils.serviceTag(c.service)}</div>
+          <div style="font-weight:700;font-size:1.05rem;color:var(--text-primary)">${Utils.esc(c.name)} · ${Utils.serviceTag(c.service)}</div>
           <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">
             WhatsApp : <strong>${Utils.esc(c.whatsapp)}</strong> · Expire : <strong>${Utils.formatDate(c.expirationDate)}</strong> (${Utils.daysLabel(days)})
           </div>
@@ -435,7 +435,7 @@ const Clients = (() => {
     let newExp = new Date(c.expirationDate + 'T00:00:00');
     if (isNaN(newExp.getTime())) newExp = new Date();
     newExp.setDate(newExp.getDate() + 30);
-    Utils.el('rf-new-expiration').value = newExp.toISOString().split('T')[0];
+    Utils.el('rf-new-expiration').value = Utils.formatDateInput(newExp);
     Utils.el('rf-reference').value = '';
     Utils.el('rf-notes').value = '';
     Utils.el('renewal-form-error').classList.add('hidden');

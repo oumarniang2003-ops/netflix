@@ -11,21 +11,6 @@ const url = require('url');
 const PORT = 3000;
 const CODES_FILE = path.join(__dirname, 'netflix-codes.json');
 
-// Initialiser le fichier des codes si inexistant
-if (!fs.existsSync(CODES_FILE)) {
-  fs.writeFileSync(CODES_FILE, JSON.stringify([
-    {
-      id: 'NFC-INIT',
-      code: '7492',
-      email: 'stream.netflix1@gmail.com',
-      source: 'Initialisation automatique',
-      receivedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-      householdLink: 'https://www.netflix.com/update-primary-location'
-    }
-  ], null, 2));
-}
-
 function getCodes() {
   try {
     return JSON.parse(fs.readFileSync(CODES_FILE, 'utf8'));
@@ -35,11 +20,14 @@ function getCodes() {
 }
 
 function saveCode(codeData) {
+  const code = String(codeData?.code || '').trim();
+  if (!/^\d{4}$/.test(code)) throw new Error('Le code doit contenir exactement 4 chiffres.');
+
   const codes = getCodes();
   const newEntry = {
     id: 'NFC-' + Date.now().toString(36).toUpperCase(),
-    code: String(codeData.code).trim(),
-    email: codeData.email || 'stream.netflix1@gmail.com',
+    code,
+    email: codeData.email || '',
     source: codeData.source || 'Email automatique',
     receivedAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
@@ -48,7 +36,7 @@ function saveCode(codeData) {
   codes.unshift(newEntry);
   if (codes.length > 50) codes.splice(50);
   fs.writeFileSync(CODES_FILE, JSON.stringify(codes, null, 2));
-  console.log(`[NETFLIX-BOT] Nouveau code reçu et enregistré : ${newEntry.code} pour ${newEntry.email}`);
+  console.log('[NETFLIX-BOT] Nouveau code temporaire enregistré.');
   return newEntry;
 }
 
@@ -112,7 +100,19 @@ const server = http.createServer((req, res) => {
   }
 
   // Servir les fichiers statiques
-  let filePath = path.join(__dirname, pathname === '/' ? 'index.html' : pathname);
+  let filePath;
+  try {
+    filePath = path.resolve(__dirname, pathname === '/' ? 'index.html' : `.${decodeURIComponent(pathname)}`);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Chemin invalide');
+    return;
+  }
+  if (!filePath.startsWith(`${__dirname}${path.sep}`)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Fichier non trouvé');
+    return;
+  }
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {

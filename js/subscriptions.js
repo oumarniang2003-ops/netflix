@@ -120,7 +120,7 @@ const Subscriptions = (() => {
            </div>`
         : '';
 
-      const displayName = s.name ? `<div style="font-size:0.83rem;font-weight:600;color:#fff">${Utils.esc(s.name)}</div>` : '';
+      const displayName = s.name ? `<div style="font-size:0.83rem;font-weight:600;color:var(--text-primary)">${Utils.esc(s.name)}</div>` : '';
 
       return `<tr>
         <td>
@@ -174,7 +174,7 @@ const Subscriptions = (() => {
             ${Utils.serviceTag(s.service)}
             <span class="badge ${fin.avail > 0 ? 'badge-active' : 'badge-suspended'}">${fin.avail > 0 ? fin.avail + ' place(s) libre(s)' : 'Complet'}</span>
           </div>
-          <div style="font-weight:700;font-size:1.05rem;color:#fff;margin-top:0.3rem">${Utils.esc(s.name || s.service)}</div>
+          <div style="font-weight:700;font-size:1.05rem;color:var(--text-primary);margin-top:0.3rem">${Utils.esc(s.name || s.service)}</div>
           <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px">
             Acheté le ${Utils.formatDate(s.buyDate)} · Expire le ${Utils.formatDate(s.expirationDate)} (${Utils.daysLabel(Utils.daysUntil(s.expirationDate))})
           </div>

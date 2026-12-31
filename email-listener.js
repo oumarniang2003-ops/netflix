@@ -46,7 +46,7 @@ function pushCodeToServer(code, email, householdLink) {
       'Content-Length': Buffer.byteLength(postData)
     }
   }, (res) => {
-    console.log(`[EMAIL-LISTENER] ✅ Code ${code} transmis avec succès au portail client !`);
+    console.log('[EMAIL-LISTENER] Code temporaire transmis avec succès au portail client.');
   });
 
   req.on('error', (e) => {
